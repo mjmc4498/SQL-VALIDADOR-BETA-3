@@ -1,22 +1,121 @@
 document.addEventListener('DOMContentLoaded', () => {
     const sqlForm = document.getElementById('sql-form');
-    const sqlCode = document.getElementById('sql-code');
     const copySqlButton = document.getElementById('copy-sql');
     const downloadSqlButton = document.getElementById('download-sql');
+    const themeSwitch = document.getElementById('theme-switch');
+    const sqlModal = new bootstrap.Modal(document.getElementById('sql-modal'));
+    const historySelect = document.getElementById('history-select');
+    const loadHistoryButton = document.getElementById('load-history');
+    const clearHistoryButton = document.getElementById('clear-history');
 
-    loadFormData();
+    // --- Initialize Tooltips ---
+    const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]');
+    const tooltipList = [...tooltipTriggerList].map(tooltipTriggerEl => new bootstrap.Tooltip(tooltipTriggerEl));
+
+    // --- Autocomplete Data ---
+    const schemaData = {
+        'invoices': ['invoice_id', 'customer_id', 'invoice_date', 'total_amount'],
+        'payments': ['payment_id', 'invoice_id', 'payment_date', 'amount'],
+        'customers': ['customer_id', 'first_name', 'last_name', 'email'],
+        'products': ['product_id', 'product_name', 'price']
+    };
+
+    Autocomplete.init('#tables', {
+        items: Object.keys(schemaData),
+        multiple: true,
+        separator: ','
+    });
+
+    Autocomplete.init('#fields', {
+        items: [...new Set(Object.values(schemaData).flat())], // Unique fields
+        multiple: true,
+        separator: ','
+    });
+
+    const editor = CodeMirror.fromTextArea(document.getElementById('sql-code-editor'), {
+        mode: 'text/x-sql',
+        lineNumbers: true,
+        theme: 'default',
+        readOnly: true
+    });
+
+
+    // --- Theme Switch Logic ---
+    const THEME_KEY = 'sqlGeneratorTheme';
+
+    const setTheme = (isDark) => {
+        document.documentElement.setAttribute('data-bs-theme', isDark ? 'dark' : 'light');
+        editor.setOption('theme', isDark ? 'dracula' : 'default');
+        themeSwitch.checked = isDark;
+        localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+    };
+
+    themeSwitch.addEventListener('change', () => {
+        setTheme(themeSwitch.checked);
+    });
+
+    const savedTheme = localStorage.getItem(THEME_KEY);
+    setTheme(savedTheme === 'dark');
+
+    // --- History Logic ---
+    const HISTORY_KEY = 'sqlValidationHistory';
+    let validationHistory = [];
+
+    const loadHistory = () => {
+        const savedHistory = localStorage.getItem(HISTORY_KEY);
+        validationHistory = savedHistory ? JSON.parse(savedHistory) : [];
+        populateHistorySelect();
+    };
+
+    const populateHistorySelect = () => {
+        historySelect.innerHTML = '<option selected>-- Select a past validation --</option>';
+        validationHistory.forEach((item, index) => {
+            const option = document.createElement('option');
+            option.value = index;
+            option.textContent = `${item.project} - ${new Date(item.timestamp).toLocaleString()}`;
+            historySelect.appendChild(option);
+        });
+    };
+
+    const saveToHistory = (formData) => {
+        const newEntry = { ...formData, timestamp: new Date().toISOString() };
+        validationHistory.unshift(newEntry);
+        if (validationHistory.length > 20) {
+            validationHistory.pop();
+        }
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(validationHistory));
+        populateHistorySelect();
+    };
+
+    loadHistoryButton.addEventListener('click', () => {
+        const selectedIndex = historySelect.value;
+        if (selectedIndex !== '-- Select a past validation --') {
+            const selectedData = validationHistory[selectedIndex];
+            setFormData(selectedData);
+        }
+    });
+
+    clearHistoryButton.addEventListener('click', () => {
+        if (confirm('Are you sure you want to clear the validation history?')) {
+            validationHistory = [];
+            localStorage.removeItem(HISTORY_KEY);
+            populateHistorySelect();
+        }
+    });
 
     sqlForm.addEventListener('submit', (event) => {
         event.preventDefault();
         const formData = getFormData();
         const generatedSql = generateSql(formData);
-        sqlCode.textContent = generatedSql;
-        saveFormData(formData);
+        const formattedSql = sqlFormatter.format(generatedSql);
+        editor.setValue(formattedSql);
+        saveToHistory(formData);
+        sqlModal.show();
     });
 
     copySqlButton.addEventListener('click', () => {
-        const code = sqlCode.textContent;
-        if (code && code !== '...your generated SQL will appear here...') {
+        const code = editor.getValue();
+        if (code && code !== '-- your generated SQL will appear here...') {
             navigator.clipboard.writeText(code).then(() => {
                 alert('SQL copied to clipboard!');
             }, (err) => {
@@ -26,8 +125,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     downloadSqlButton.addEventListener('click', () => {
-        const code = sqlCode.textContent;
-        if (code && code !== '...your generated SQL will appear here...') {
+        const code = editor.getValue();
+        if (code && code !== '-- your generated SQL will appear here...') {
             const blob = new Blob([code], { type: 'text/plain' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
@@ -38,47 +137,39 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // --- Refactored SQL Generation Logic ---
-
+    // --- SQL Generation Logic ---
     const sqlDialects = {
-        postgresql: {
-            quote: (identifier) => `"${identifier}"`,
-            table: (dataset, table) => `${dataset}.${table}`,
-        },
-        mysql: {
-            quote: (identifier) => `\`${identifier}\``,
-            table: (dataset, table) => `${dataset}.${table}`,
-        },
-        sqlserver: {
-            quote: (identifier) => `[${identifier}]`,
-            table: (dataset, table) => `${dataset}.${table}`,
-        },
-        bigquery: {
-            quote: (identifier) => `\`${identifier}\``,
-            table: (dataset, table) => `\`${dataset}.${table}\``,
-        },
-        azuresql: {
-            quote: (identifier) => `[${identifier}]`,
-            table: (dataset, table) => `${dataset}.${table}`,
-        },
-        mongodb: {
-            // MongoDB is a special case and will be handled separately
-        }
+        postgresql: { quote: (id) => `"${id}"`, table: (d, t) => `${d}.${t}` },
+        mysql: { quote: (id) => `\`${id}\``, table: (d, t) => `${d}.${t}` },
+        sqlserver: { quote: (id) => `[${id}]`, table: (d, t) => `${d}.${t}` },
+        bigquery: { quote: (id) => `\`${id}\``, table: (d, t) => `\`${d}.${t}\`` },
+        azuresql: { quote: (id) => `[${id}]`, table: (d, t) => `${d}.${t}` },
+        mongodb: {}
     };
 
     function getFormData() {
         return {
             project: document.getElementById('project').value,
             dataset: document.getElementById('dataset').value,
-            tables: document.getElementById('tables').value.split(',').map(t => t.trim()).filter(t => t),
-            fields: document.getElementById('fields').value.split(',').map(f => f.trim()).filter(f => f),
+            tables: document.getElementById('tables').value,
+            fields: document.getElementById('fields').value,
             filters: document.getElementById('filters').value,
             sqlEngine: document.getElementById('sql-engine').value,
         };
     }
 
+    function setFormData(data) {
+        document.getElementById('project').value = data.project || '';
+        document.getElementById('dataset').value = data.dataset || '';
+        document.getElementById('tables').value = data.tables || '';
+        document.getElementById('fields').value = data.fields || '';
+        document.getElementById('filters').value = data.filters || '';
+        document.getElementById('sql-engine').value = data.sqlEngine || 'postgresql';
+    }
+
     function generateSql(data) {
-        const { project, dataset, tables, sqlEngine } = data;
+        const { project, dataset, sqlEngine } = data;
+        const tables = data.tables.split(',').map(t => t.trim()).filter(t => t);
 
         if (sqlEngine === 'mongodb') {
             return generateMongoDbQueries(data);
@@ -102,9 +193,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function generateTotalityValidation({ dataset, tables, filters }, dialect) {
         let sql = '-- Totality Validation\n';
-        sql += '-- Counts the total number of records in each table.\n';
-
-        tables.forEach(table => {
+        const tableList = tables.split(',').map(t => t.trim()).filter(t => t);
+        tableList.forEach(table => {
             let query = `SELECT COUNT(*) AS total_records\nFROM ${dialect.table(dataset, table)}`;
             if (filters) {
                 query += `\nWHERE ${filters}`;
@@ -112,18 +202,17 @@ document.addEventListener('DOMContentLoaded', () => {
             query += ';\n\n';
             sql += query;
         });
-
         return sql;
     }
 
     function generateNullityValidation({ dataset, tables, fields, filters }, dialect) {
-        if (fields.length === 0) return '';
+        const fieldList = fields.split(',').map(f => f.trim()).filter(f => f);
+        if (fieldList.length === 0) return '';
 
         let sql = '-- Nullity Validation\n';
-        sql += '-- Checks for NULL values in specified fields.\n';
-
-        tables.forEach(table => {
-            const nullChecks = fields.map(field => `${dialect.quote(field)} IS NULL`).join(' OR ');
+        const tableList = tables.split(',').map(t => t.trim()).filter(t => t);
+        tableList.forEach(table => {
+            const nullChecks = fieldList.map(field => `${dialect.quote(field)} IS NULL`).join(' OR ');
             let query = `SELECT COUNT(*) AS null_records\nFROM ${dialect.table(dataset, table)}\nWHERE ${nullChecks}`;
             if (filters) {
                 query += `\n  AND ${filters}`;
@@ -131,19 +220,18 @@ document.addEventListener('DOMContentLoaded', () => {
             query += ';\n\n';
             sql += query;
         });
-
         return sql;
     }
 
     function generateReferentialIntegrity({ dataset, tables, fields, filters }, dialect) {
-        if (tables.length < 2 || fields.length < 1) return '';
+        const tableList = tables.split(',').map(t => t.trim()).filter(t => t);
+        const fieldList = fields.split(',').map(f => f.trim()).filter(f => f);
+        if (tableList.length < 2 || fieldList.length < 1) return '';
 
         let sql = '-- Referential Integrity Validation\n';
-        sql += '-- Checks for orphaned records between two tables.\n';
-
-        const parentTable = tables[0];
-        const childTable = tables[1];
-        const joinField = fields[0];
+        const parentTable = tableList[0];
+        const childTable = tableList[1];
+        const joinField = fieldList[0];
 
         let query = `SELECT a.${dialect.quote(joinField)}\n`;
         query += `FROM ${dialect.table(dataset, parentTable)} a\n`;
@@ -154,19 +242,18 @@ document.addEventListener('DOMContentLoaded', () => {
             query += `\n  AND ${filters}`;
         }
         query += ';\n\n';
-
         sql += query;
-
         return sql;
     }
 
     function generateMongoDbQueries(data) {
         const { dataset, tables, fields } = data;
         let mongoQuery = `// MongoDB Validations for database: ${dataset}\n\n`;
+        const tableList = tables.split(',').map(t => t.trim()).filter(t => t);
+        const fieldList = fields.split(',').map(f => f.trim()).filter(f => f);
 
-        tables.forEach(table => {
-            // Nullity check
-            const nullChecks = fields.map(field => `{"${field}": null}`);
+        tableList.forEach(table => {
+            const nullChecks = fieldList.map(field => `{"${field}": null}`);
             mongoQuery += `// Nullity check on collection: ${table}\n`;
             mongoQuery += `db.getCollection('${table}').countDocuments({ $or: [${nullChecks.join(', ')}] });\n\n`;
         });
@@ -174,22 +261,6 @@ document.addEventListener('DOMContentLoaded', () => {
         return mongoQuery;
     }
 
-    function saveFormData(formData) {
-        // We need to convert the arrays back to strings for the input fields
-        const storableFormData = { ...formData, tables: formData.tables.join(', '), fields: formData.fields.join(', ') };
-        localStorage.setItem('sqlFormData', JSON.stringify(storableFormData));
-    }
-
-    function loadFormData() {
-        const savedData = localStorage.getItem('sqlFormData');
-        if (savedData) {
-            const formData = JSON.parse(savedData);
-            document.getElementById('project').value = formData.project || '';
-            document.getElementById('dataset').value = formData.dataset || '';
-            document.getElementById('tables').value = formData.tables || '';
-            document.getElementById('fields').value = formData.fields || '';
-            document.getElementById('filters').value = formData.filters || '';
-            document.getElementById('sql-engine').value = formData.sqlEngine || 'postgresql';
-        }
-    }
+    // Initialize history on page load
+    loadHistory();
 });
