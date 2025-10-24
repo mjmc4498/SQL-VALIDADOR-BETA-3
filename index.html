@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SQL Data Validation Generator</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container mt-5">
+        <h1>SQL Data Validation Generator</h1>
+        <p class="lead">Generate SQL validation queries for different database engines.</p>
+
+        <form id="sql-form">
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label for="project" class="form-label">Project</label>
+                    <input type="text" class="form-control" id="project" placeholder="e.g., Financial_Validations_Q4">
+                </div>
+                <div class="col-md-6 mb-3">
+                    <label for="dataset" class="form-label">Dataset/Schema</label>
+                    <input type="text" class="form-control" id="dataset" placeholder="e.g., accounting">
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label for="tables" class="form-label">Tables (comma-separated)</label>
+                <input type="text" class="form-control" id="tables" placeholder="e.g., invoices, payments">
+            </div>
+
+            <div class="mb-3">
+                <label for="fields" class="form-label">Fields (comma-separated)</label>
+                <input type="text" class="form-control" id="fields" placeholder="e.g., total_amount, payment_date, client_id">
+            </div>
+
+            <div class="mb-3">
+                <label for="filters" class="form-label">Filters/Operators</label>
+                <textarea class="form-control" id="filters" rows="3" placeholder="e.g., payment_date BETWEEN '2025-01-01' AND '2025-03-31'"></textarea>
+            </div>
+
+            <div class="mb-3">
+                <label for="sql-engine" class="form-label">SQL Engine</label>
+                <select class="form-select" id="sql-engine">
+                    <option value="postgresql">PostgreSQL</option>
+                    <option value="sqlserver">Microsoft SQL Server</option>
+                    <option value="mysql">MySQL</option>
+                    <option value="mongodb">MongoDB</option>
+                    <option value="bigquery">Google BigQuery</option>
+                    <option value="azuresql">Azure SQL Database</option>
+                </select>
+            </div>
+
+            <button type="submit" class="btn btn-primary">Generate SQL</button>
+        </form>
+
+        <div class="mt-5">
+            <h2>Generated SQL</h2>
+            <div id="sql-output" class="bg-light p-3 rounded">
+                <pre><code id="sql-code">...your generated SQL will appear here...</code></pre>
+            </div>
+            <button class="btn btn-secondary mt-3" id="copy-sql">Copy to Clipboard</button>
+            <button class="btn btn-secondary mt-3" id="download-sql">Download as .sql</button>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="scripts.js"></script>
+</body>
+</html>

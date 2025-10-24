@@ -1,0 +1,9 @@
+body {
+    background-color: #f8f9fa;
+}
+
+#sql-output {
+    min-height: 200px;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+}
